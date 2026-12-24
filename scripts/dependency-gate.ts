@@ -35,7 +35,7 @@ import {
 const ROOT = process.cwd();
 const EXCEPTIONS_FILE = "security/audit-exceptions.json";
 const SCAN_DIRS = ["app", "lib", "components", "jobs", "scripts", "prisma", "context", "types", "site"];
-const SKIP_DIRS = new Set(["node_modules", ".next", ".git", ".virtuarch", "tmp", "backups", "_v26pre_bundle"]);
+const SKIP_DIRS = new Set(["node_modules", ".next", ".git", "tmp", "backups", "_v26pre_bundle"]);
 const SOURCE_RE = /\.(?:[cm]?[jt]sx?)$/;
 
 function todayUTC(): string {
@@ -165,10 +165,13 @@ function reassessMode(): number {
   const out: string[] = ["## Dependency exception reassessment", "", `Date (UTC): ${todayUTC()}`, ""];
   let visible = false;
 
-  const raw = evaluateAudit(runAudit(), []);
+  const report = runAudit();
+  const fmt = (f: { package: string; severity: string; advisories: string[]; via: string[] }) =>
+    `${f.package} — ${f.severity}${f.advisories.length ? `: ${f.advisories.join(", ")}` : ""}${f.via.length ? ` (via ${f.via.join(", ")})` : ""}`;
+  const raw = evaluateAudit(report, []);
   out.push("### Production audit WITHOUT exceptions (HIGH+)", "");
   if (raw.errors.length) { visible = true; out.push(...raw.errors.map((e) => `- ✗ ${e}`)); }
-  out.push(...(raw.blocking.length ? raw.blocking.map((f) => `- ${f.package} — ${f.severity}${f.advisories.length ? `: ${f.advisories.join(", ")}` : ""}${f.via.length ? ` (via ${f.via.join(", ")})` : ""}`) : ["- none"]), "");
+  out.push(...(raw.blocking.length ? raw.blocking.map((f) => `- ${fmt(f)}`) : ["- none"]), "");
 
   const { exceptions, errors } = loadExceptions();
   const problems = exceptionProblems(exceptions, errors);
@@ -176,6 +179,12 @@ function reassessMode(): number {
   if (problems.length) { visible = true; out.push(...problems.map((p) => `- ✗ ${p}`)); }
   else out.push(...exceptions.map((e) => `- ${e.id}: ${e.ghsa}, expires ${e.expiresOn} (${daysUntilExpiry(e, todayUTC())} day(s) left)`));
   out.push("");
+
+  // Anything HIGH+ the exceptions do not cover (a new unrelated advisory) turns the run red too.
+  const gated = evaluateAudit(report, problems.length ? [] : exceptions);
+  out.push("### HIGH+ NOT covered by an exception", "");
+  if (gated.blocking.length || gated.errors.length) visible = true;
+  out.push(...gated.errors.map((e) => `- ✗ ${e}`), ...(gated.blocking.length ? gated.blocking.map((f) => `- ✗ ${fmt(f)}`) : gated.errors.length ? [] : ["- none"]), "");
 
   for (const e of exceptions) {
     out.push(`### Upgrade paths for ${e.id}`, "");

@@ -49,6 +49,16 @@ function report(): AuditReport {
   };
 }
 
+
+/** npm's own metadata totals for a report, computed from its entries (as npm does). */
+function withMeta(r: AuditReport): AuditReport {
+  const counts: Record<string, number> = { info: 0, low: 0, moderate: 0, high: 0, critical: 0 };
+  for (const v of Object.values(r.vulnerabilities ?? {})) if (v && v.severity in counts) counts[v.severity]++;
+  return { ...r, metadata: { vulnerabilities: { ...counts, total: Object.values(counts).reduce((a, b) => a + b, 0) } } };
+}
+/** Evaluate with metadata derived from the entries, unless the test set its own. */
+const ev = (r: AuditReport, ex: AuditException[]) => evaluateAudit(r.metadata ? r : withMeta(r), ex);
+
 // ── the record itself (owner requirements 1, 2, 3, 4) ───────────────────────
 
 test("the reviewed record: exact advisory, package, versions, path, approval, hard expiry, weekly cadence", () => {
@@ -58,6 +68,7 @@ test("the reviewed record: exact advisory, package, versions, path, approval, ha
   assert.equal(e.package, "unzipper");
   assert.equal(e.installedVersion, "0.10.14");
   assert.equal(e.advisoryRange, "<=0.12.4");
+  assert.equal(e.advisorySeverity, "high");
   assert.deepEqual(e.path, ["exceljs@4.4.0", "unzipper@0.10.14"]);
   assert.deepEqual(e.auditNodes, ["node_modules/unzipper"]);
   assert.deepEqual(e.parent, { package: "exceljs", installedVersion: "4.4.0", declaredRange: "^0.10.11" });
@@ -87,6 +98,9 @@ test("malformed records fail closed", () => {
     "empty reachability": (x: Record<string, unknown>) => { (x.justification as Record<string, unknown>).reachability = []; },
     "no evidence": (x: Record<string, unknown>) => { x.evidence = []; },
     "bad date": (x: Record<string, unknown>) => { x.expiresOn = "23/01/2027"; },
+    "impossible calendar date": (x: Record<string, unknown>) => { x.approvedOn = "2027-02-01"; x.expiresOn = "2027-02-30"; },
+    "missing advisory severity": (x: Record<string, unknown>) => { delete x.advisorySeverity; },
+    "unknown advisory severity": (x: Record<string, unknown>) => { x.advisorySeverity = "HIGH"; },
     [`expiry beyond ${MAX_EXCEPTION_DAYS} days`]: (x: Record<string, unknown>) => { x.expiresOn = "2027-01-24"; },
     "expiry before approval": (x: Record<string, unknown>) => { x.expiresOn = "2026-12-23"; },
   })) {
@@ -105,7 +119,7 @@ test("hard expiry: valid through 2027-01-23 UTC, fails closed from 2027-01-24", 
   assert.match(expiryProblem(e, "2027-01-24") ?? "", /EXPIRED/);
   assert.match(expiryProblem(e, "2030-01-01") ?? "", /EXPIRED/);
   // What the CLI does with an unusable exception: suppress nothing ⇒ the advisory blocks again.
-  const r = evaluateAudit(report(), []);
+  const r = ev(report(), []);
   assert.deepEqual(r.blocking.map((f) => f.package), ["exceljs", "unzipper"]);
 });
 
@@ -144,7 +158,7 @@ test("version or path drift fails closed", () => {
 // ── the audit evaluation (requirements 1, 7) ─────────────────────────────────
 
 test("with the exception, ONLY the recorded advisory on the recorded path is suppressed", () => {
-  const r = evaluateAudit(report(), [record()]);
+  const r = ev(report(), [record()]);
   assert.deepEqual(r.errors, []);
   assert.deepEqual(r.blocking, [], "exceljs falls to its moderate uuid finding; nothing HIGH remains");
   assert.equal(r.suppressed.length, 1);
@@ -156,7 +170,7 @@ test("every unrelated HIGH/CRITICAL finding still fails, unchanged", () => {
   const add = (name: string, sev: string, extra: Partial<{ via: unknown[]; nodes: string[] }> = {}) => {
     const r = report();
     r.vulnerabilities![name] = { name, severity: sev, via: [{ source: 9, url: `https://github.com/advisories/GHSA-2m3w-6mh6-8j3w`, severity: sev, range: "<9" }], nodes: [`node_modules/${name}`], ...extra } as never;
-    return evaluateAudit(r, [e]);
+    return ev(r, [e]);
   };
   assert.deepEqual(add("papaparse", "high").blocking.map((f) => f.package), ["papaparse"]);
   assert.deepEqual(add("next", "critical").blocking.map((f) => [f.package, f.severity]), [["next", "critical"]]);
@@ -165,46 +179,46 @@ test("every unrelated HIGH/CRITICAL finding still fails, unchanged", () => {
   // A SECOND advisory on unzipper is not covered.
   const r2 = report();
   r2.vulnerabilities!.unzipper.via.push({ source: 2, url: "https://github.com/advisories/GHSA-qxr8-q827-836c", severity: "high", range: "<1" });
-  assert.deepEqual(evaluateAudit(r2, [e]).blocking.map((f) => f.package), ["exceljs", "unzipper"]);
+  assert.deepEqual(ev(r2, [e]).blocking.map((f) => f.package), ["exceljs", "unzipper"]);
 
   // exceljs's OWN high advisory is not covered.
   const r3 = report();
   r3.vulnerabilities!.exceljs.via.push({ source: 3, url: "https://github.com/advisories/GHSA-6746-99mh-37fc", severity: "high", range: ">=1" });
-  assert.deepEqual(evaluateAudit(r3, [e]).blocking.map((f) => f.package), ["exceljs"]);
+  assert.deepEqual(ev(r3, [e]).blocking.map((f) => f.package), ["exceljs"]);
 
   // uuid escalating to high is not covered (exceljs is vulnerable via it).
   const r4 = report();
   (r4.vulnerabilities!.uuid.via[0] as { severity: string }).severity = "high";
   r4.vulnerabilities!.uuid.severity = "high";
-  assert.deepEqual(evaluateAudit(r4, [e]).blocking.map((f) => f.package), ["exceljs", "uuid"]);
+  assert.deepEqual(ev(r4, [e]).blocking.map((f) => f.package), ["exceljs", "uuid"]);
 
   // The same GHSA on a DIFFERENT package is not covered.
   const r5 = report();
   r5.vulnerabilities!.archiver = { name: "archiver", severity: "high", via: [{ ...ZIP_SLIP, name: "archiver" }], nodes: ["node_modules/archiver"] };
-  assert.deepEqual(evaluateAudit(r5, [e]).blocking.map((f) => f.package), ["archiver"]);
+  assert.deepEqual(ev(r5, [e]).blocking.map((f) => f.package), ["archiver"]);
 });
 
 test("advisory or path assumptions changing fail closed", () => {
   const e = record();
   const widened = report();
   (widened.vulnerabilities!.unzipper.via[0] as { range: string }).range = "<=0.13.0";
-  const w = evaluateAudit(widened, [e]);
+  const w = ev(widened, [e]);
   assert.ok(w.errors.some((x) => /advisory range/.test(x)));
   assert.ok(w.blocking.some((f) => f.package === "unzipper"));
 
   const moved = report();
   moved.vulnerabilities!.unzipper.nodes = ["node_modules/unzipper", "node_modules/x/node_modules/unzipper"];
-  const m = evaluateAudit(moved, [e]);
+  const m = ev(moved, [e]);
   assert.ok(m.errors.some((x) => /found at/.test(x)));
   assert.ok(m.blocking.some((f) => f.package === "unzipper"));
 
   const fixed = report();
   delete fixed.vulnerabilities!.unzipper;
   fixed.vulnerabilities!.exceljs.via = ["uuid"];
-  assert.ok(evaluateAudit(fixed, [e]).errors.some((x) => /stale/.test(x)), "a stale exception must be removed, not left lying around");
+  assert.ok(ev(fixed, [e]).errors.some((x) => /stale/.test(x)), "a stale exception must be removed, not left lying around");
 
-  assert.ok(evaluateAudit({ error: { code: "ENOTFOUND" } }, [e]).errors.length > 0, "npm audit failing is a failure");
-  assert.ok(evaluateAudit({} as AuditReport, [e]).errors.length > 0);
+  assert.ok(ev({ error: { code: "ENOTFOUND" } }, [e]).errors.length > 0, "npm audit failing is a failure");
+  assert.ok(ev({} as AuditReport, [e]).errors.length > 0);
 });
 
 // ── usage guard (requirement 5), fixtures ────────────────────────────────────
@@ -261,4 +275,61 @@ test("the weekly reassessment workflow: Monday 06:00 UTC, read-only, never on PR
   assert.match(wf, /run: npm run deps:gate -- --reassess/);
   assert.match(wf, /timeout-minutes: \d+/);
   assert.doesNotMatch(readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8"), /--reassess/, "the PR gate never runs the reassessment");
+});
+
+// ── C1: report-shape drift fails closed (review probes A1–A8) ────────────────
+
+test("report-shape drift fails closed, with or without exceptions", () => {
+  const e = record();
+  const axios = (adv: Record<string, unknown>, entry: Record<string, unknown> = {}) => {
+    const r = report();
+    r.vulnerabilities!.axios = { name: "axios", severity: "high", via: [{ source: 7, url: "https://github.com/advisories/GHSA-6746-99mh-37fc", range: "<1.21.0", ...adv }], nodes: ["node_modules/axios"], ...entry } as never;
+    return r;
+  };
+  const failsBoth = (label: string, r: AuditReport) => {
+    for (const ex of [[e], []]) {
+      const out = ev(clone(r), ex);
+      assert.ok(out.blocking.some((f) => f.package === "axios") || out.errors.length > 0, `${label} (exceptions: ${ex.length})`);
+    }
+  };
+  failsBoth("A1 advisory without severity", axios({}));
+  failsBoth("A2 upper-case label", axios({ severity: "HIGH" }));
+  failsBoth("A3 unknown label, npm says critical", axios({ severity: "severe" }, { severity: "critical" }));
+  failsBoth("A4 empty via", axios({ severity: "high" }, { via: [] }));
+  failsBoth("A5 dangling via", axios({ severity: "high" }, { via: ["not-in-report"] }));
+  // A6: npm's own package verdict is the floor — an entry npm calls HIGH stays HIGH even if its advisory says low.
+  const a6 = ev(axios({ severity: "low" }), []);
+  assert.deepEqual(a6.blocking.map((f) => f.package).includes("axios"), true, "A6 npm verdict floors the residual");
+  // A7: unknown entry-level severity.
+  failsBoth("A7 unknown package severity", axios({ severity: "high" }, { severity: "Critical" }));
+  // A8: an unknown report version fails closed even with an empty, "clean" body.
+  const a8 = evaluateAudit({ auditReportVersion: 3, vulnerabilities: {}, metadata: { vulnerabilities: { high: 3, critical: 0 } } }, [e]);
+  assert.ok(a8.errors.some((x) => /report version/.test(x)));
+  assert.ok(evaluateAudit({ vulnerabilities: {} } as AuditReport, []).errors.length > 0, "missing version");
+});
+
+test("npm's metadata totals are cross-checked", () => {
+  const e = record();
+  const r = withMeta(report());
+  assert.deepEqual(ev(r, [e]).errors, []);
+  const more = clone(r); more.metadata!.vulnerabilities!.high = 3;
+  assert.ok(ev(more, [e]).errors.some((x) => /HIGH\+CRITICAL/.test(x)), "npm counts a HIGH the entries do not carry");
+  const none = clone(r); delete none.metadata;
+  assert.ok(evaluateAudit(none, [e]).errors.some((x) => /metadata/.test(x)), "missing totals fail closed");
+});
+
+test("the excepted GHSA escalating in severity is no longer covered", () => {
+  const r = report();
+  (r.vulnerabilities!.unzipper.via[0] as { severity: string }).severity = "critical";
+  r.vulnerabilities!.unzipper.severity = "critical";
+  r.vulnerabilities!.exceljs.severity = "critical";
+  const out = ev(r, [record()]);
+  assert.ok(out.errors.some((x) => /advisory severity/.test(x)));
+  assert.deepEqual(out.blocking.map((f) => f.package), ["exceljs", "unzipper"]);
+});
+
+test("usage scan catch-all: any string literal naming the unzipper module", () => {
+  for (const text of [`const r = createRequire(import.meta.url); r("unzipper");`, `const name = 'unzipper/lib/extract';`]) {
+    assert.ok(scanUsage([{ path: "lib/x.ts", text }], []).length > 0, text);
+  }
 });

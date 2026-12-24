@@ -9,6 +9,7 @@
       "package": "unzipper",
       "installedVersion": "0.10.14",
       "advisoryRange": "<=0.12.4",
+      "advisorySeverity": "high",
       "patchedIn": "0.12.5",
       "path": ["exceljs@4.4.0", "unzipper@0.10.14"],
       "auditNodes": ["node_modules/unzipper"],
