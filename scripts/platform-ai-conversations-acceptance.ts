@@ -575,7 +575,9 @@ async function main(): Promise<number> {
   console.log("\n[restore] a backup restored into a second throwaway database: purge before it serves, record the counts\n");
   {
     const src = new URL(owner); const srcDb = src.pathname.slice(1); const ownerUser = src.username;
-    const RESTORED = "aiconv_restored";
+    // A clone-shaped name (lib/db/live-guard NON_LIVE_DATABASE_SHAPE): `npm run ci` arms FM_DB_GUARD=clone-only
+    // and the children below connect through lib/db, which refuses any database not named fintracker_<suffix>.
+    const RESTORED = "fintracker_aiconv_restored";
     const at = (url: string) => { const u = new URL(url); u.pathname = `/${RESTORED}`; return u.toString(); };
     one(`insert into "PlatformAiConversation" (id,"operatorUserId",area,"createRequestId") values ('cv_dr','${B}','PLATFORM_OPS','k-dr');
       ${seedExchange("cv_dr", "dr1", "interval '100 days'")} ${seedExchange("cv_dr", "dr2", "interval '2 days'")} select 'ok';`);
