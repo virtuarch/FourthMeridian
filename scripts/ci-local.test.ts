@@ -96,12 +96,17 @@ console.log("CI hygiene (TEST-007 / TEST-012): least privilege, no runaway jobs,
 
 console.log("the dependency gate (SEC-002 / TEST-005) is in the test job, before anything runs on the install");
 {
-  const AUDIT = "npm audit --omit=dev --audit-level=high";
+  const AUDIT = "npm run deps:gate";
   const i = TEST_JOB.indexOf(AUDIT as (typeof TEST_JOB)[number]);
   check("TEST_JOB carries the production-dependency audit at HIGH", i >= 0, JSON.stringify(TEST_JOB));
   check("the audit runs right after `npm ci` and before prisma generate / tests / typecheck / lint",
     i === 1 && TEST_JOB[0] === "npm ci", `index ${i}`);
   check("ci.yml test job runs that exact audit line", runSteps(jobBlock("test")).includes(AUDIT));
+  check("no raw `npm audit` step remains in the test job (the gate owns the exceptions)",
+    !runSteps(jobBlock("test")).some((s) => /^npm audit\b/.test(s)), JSON.stringify(runSteps(jobBlock("test"))));
+  const gateCli = readFileSync("scripts/dependency-gate.ts", "utf8");
+  check("deps:gate audits production dependencies only", /\["audit", "--omit=dev", "--json"\]/.test(gateCli));
+  check("the gate threshold is HIGH", /export const GATE_LEVEL: Severity = "high";/.test(readFileSync("scripts/lib/dependency-gate.ts", "utf8")));
   const dependabot = readFileSync(".github/dependabot.yml", "utf8");
   check(".github/dependabot.yml proposes npm updates weekly for the app root",
     /package-ecosystem:\s*npm/.test(dependabot) && /directory:\s*\/\s*$/m.test(dependabot) && /interval:\s*weekly/.test(dependabot));

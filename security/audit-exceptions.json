@@ -1,0 +1,39 @@
+{
+  "$comment": "Reviewed exceptions to the production dependency gate (npm run deps:gate, scripts/dependency-gate.ts). Each entry suppresses ONE advisory on ONE exact dependency path at ONE exact installed version, until a hard expiry. Anything that does not match an entry exactly is enforced unchanged. Changing this file requires owner review.",
+  "version": 1,
+  "exceptions": [
+    {
+      "id": "EXC-2026-12-24-unzipper-zip-slip",
+      "advisories": ["GHSA-2756-j7rr-9464", "CVE-2026-59972"],
+      "ghsa": "GHSA-2756-j7rr-9464",
+      "package": "unzipper",
+      "installedVersion": "0.10.14",
+      "advisoryRange": "<=0.12.4",
+      "patchedIn": "0.12.5",
+      "path": ["exceljs@4.4.0", "unzipper@0.10.14"],
+      "auditNodes": ["node_modules/unzipper"],
+      "parent": { "package": "exceljs", "installedVersion": "4.4.0", "declaredRange": "^0.10.11" },
+      "justification": {
+        "summary": "Not reachable as used. The flaw (sibling-prefix Zip Slip) is in unzipper's filesystem extraction APIs (Extract, Open.*().extract / lib/Open/directory.js); Fourth Meridian never calls them.",
+        "reachability": [
+          "The only exceljs entry point in application code is lib/imports/excel.ts parseExcelFile(), which calls workbook.xlsx.load(buffer). In exceljs 4.4.0 that decompresses with JSZip (lib/xlsx/xlsx.js), not unzipper.",
+          "exceljs requires unzipper only from lib/stream/xlsx/workbook-reader.js (the streaming WorkbookReader), which uses unzipper.Parse() - an in-memory entry stream, never Extract or Open.",
+          "No source file imports unzipper or uses exceljs's streaming reader (pinned by scripts/dependency-gate-usage.test.ts, static scan).",
+          "A runtime probe wraps every unzipper export and observes zero calls while parseExcelFile() parses an .xlsx fixture (scripts/dependency-gate-usage.test.ts)."
+        ],
+        "whyNotFixed": "No exceljs release depends on a patched unzipper (latest 4.4.0; upstream exceljs PR #3127 unmerged). An npm override to unzipper 0.12.5 breaks the production Next.js build (unzipper 0.12 lib/Open/index.js requires @aws-sdk/client-s3, which Turbopack cannot resolve)."
+      },
+      "evidence": [
+        "https://github.com/advisories/GHSA-2756-j7rr-9464",
+        "https://github.com/virtuarch/FourthMeridian/pull/577 (production audit before/after the compatible lockfile refresh)",
+        "https://github.com/exceljs/exceljs/pull/3127 (upstream unzipper bump, unmerged)",
+        "scripts/dependency-gate-usage.test.ts (static usage scan + runtime unzipper call probe)"
+      ],
+      "approvedBy": "owner",
+      "approvedOn": "2026-12-24",
+      "expiresOn": "2027-01-23",
+      "reassessment": "weekly (.github/workflows/dependency-exception-reassessment.yml, Monday 06:00 UTC)",
+      "usageAllowlist": []
+    }
+  ]
+}

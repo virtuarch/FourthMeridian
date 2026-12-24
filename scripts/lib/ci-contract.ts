@@ -13,8 +13,10 @@ export const TEST_JOB = [
   "npm ci",
   // SEC-002 / TEST-005 — production-dependency advisories at HIGH or above fail
   // the build. Runs before anything else so a vulnerable install is refused
-  // before it is typechecked, tested or built.
-  "npm audit --omit=dev --audit-level=high",
+  // before it is typechecked, tested or built. scripts/dependency-gate.ts runs
+  // `npm audit --omit=dev` and fails at HIGH+ exactly as `--audit-level=high`
+  // did, except the reviewed, expiring exceptions in security/audit-exceptions.json.
+  "npm run deps:gate",
   "npx prisma generate",
   "npm run test:unit",
   "npm run typecheck",

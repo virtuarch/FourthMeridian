@@ -11,7 +11,7 @@ Candidate SHA: `________________` (filled at freeze) · Freeze declared: `______
 | A1 | Exact candidate SHA fixed; it is on `v2.6` (or `release/beta-1`) and `main` is an ancestor of it (fast-forwardable) | `git merge-base --is-ancestor origin/main <sha> && echo ff-ok`; `git branch -r --contains <sha>` | ENG | ☐ |
 | A2 | GitHub CI green at that exact SHA on all three jobs (`test`, `Architecture audits`, `Public site (zero-authority boundary)`) — **read the run** | `gh run list --commit <sha> --json databaseId,conclusion,name`; run id recorded in STATUS §3 | ENG | ☐ |
 | A3 | Local contract run green on the same committed SHA | `npm run ci` (clean depth-1 copy; 10–20 min); transcript summary attached | ENG | ☐ |
-| A4 | Dependency gate clean at HIGH+ and the two accepted moderates unchanged | `npm audit --omit=dev --audit-level=high` exit 0; `npm audit --omit=dev --json \| jq .metadata.vulnerabilities` = `{moderate:2,…}` (exceljs→uuid) or better | ENG | ☐ |
+| A4 | Dependency gate clean at HIGH+ and the two accepted moderates unchanged | `npm run deps:gate` exit 0 (`npm audit --omit=dev` at HIGH+, minus only the unexpired, path-exact exceptions in `security/audit-exceptions.json`; each one listed in its output with its expiry); `npm audit --omit=dev --json \| jq .metadata.vulnerabilities` = `{moderate:2,…}` (exceljs→uuid) or better | ENG | ☐ |
 | A5 | STATUS.md §3 row for the candidate SHA with the CI run id (G5) | `grep -n "<sha>" STATUS.md` | ENG → OWNER reads | ☐ |
 
 ## B. Schema and data
