@@ -74,6 +74,7 @@ import { foreignFlowOwnershipFields } from "../lib/transactions/flow-authority";
 // Plaid sync and the CSV import do. No seed-local classification logic exists.
 import { classifyFlow, FLOW_CLASSIFIER_VERSION } from "../lib/transactions/flow-classifier";
 import { buildFlowInputFromRow, buildFlowWriteFields } from "../lib/transactions/plaid-flow-input";
+import { addUTCDays, utcDaysAgo, utcMidnight } from "./seed-dates";
 
 const prisma = new PrismaClient();
 
@@ -81,12 +82,12 @@ const JANE_PASSWORD  = process.env.SEED_USER_PASSWORD  ?? "ChangeMe123!";
 const ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD ?? "ChangeMe123!";
 
 // ─── Date helpers ─────────────────────────────────────────────────────────────
-const TODAY = new Date();
-TODAY.setUTCHours(0, 0, 0, 0);
+// UTC calendar arithmetic only (prisma/seed-dates.ts): a local setDate() step
+// repeats a UTC day across a DST transition and breaks
+// SpaceSnapshot @@unique([spaceId, date]) outside UTC.
+const TODAY = utcMidnight();
 function D(n: number): Date {
-  const d = new Date(TODAY);
-  d.setDate(d.getDate() - n);
-  return d;
+  return utcDaysAgo(TODAY, n);
 }
 
 // ─── Seeded deterministic random ──────────────────────────────────────────────
@@ -1095,8 +1096,7 @@ async function seedTransactions(input: TxRow[]): Promise<void> {
         "succession is a PROVIDER claim (pending_transaction_id) and cannot exist without one.",
       );
     }
-    const postedDate = new Date(row.date as Date);
-    postedDate.setDate(postedDate.getDate() + settlesIn);
+    const postedDate = addUTCDays(row.date as Date, settlesIn);
     expanded.push({
       ...row,
       [SETTLES_AFTER]: undefined,
