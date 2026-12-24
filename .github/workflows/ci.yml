@@ -97,8 +97,11 @@ jobs:
       # (devDependencies never ship); fails the build on any HIGH or CRITICAL
       # advisory. Baseline 2026-10-22: 14 advisories (2 critical in next /
       # next-auth) were installed with no step looking.
+      # scripts/dependency-gate.ts = `npm audit --omit=dev --audit-level=high`
+      # plus the owner-reviewed, path- and version-exact, hard-expiring
+      # exceptions in security/audit-exceptions.json (fail closed on any drift).
       - name: Dependency audit (production, high+)
-        run: npm audit --omit=dev --audit-level=high
+        run: npm run deps:gate
 
       # Required: three *.test.ts import Prisma enum values, so the generated
       # client must exist before they run (and before tsc typechecks).

@@ -13,6 +13,7 @@
     "test": "npm run test:unit",
     "typecheck": "tsc --noEmit",
     "ci": "tsx scripts/ci-local.ts",
+    "deps:gate": "tsx scripts/dependency-gate.ts",
     "test:unit": "prisma generate && tsx scripts/run-tests.ts",
     "db:migrate": "tsx scripts/db-guard.ts --mode=migrate-dev && npm run db:backup && prisma migrate dev",
     "db:migrate:safe": "tsx scripts/db-guard.ts --mode=migrate-deploy && npm run db:backup && prisma migrate deploy",

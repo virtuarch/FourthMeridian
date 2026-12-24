@@ -1,0 +1,38 @@
+name: Dependency exception reassessment
+
+# Owner decision D0 (2026-12-24): every dependency-gate exception in
+# security/audit-exceptions.json is reassessed weekly. This run audits the
+# production tree WITHOUT exceptions, re-validates each exception (expiry,
+# installed versions, usage scan) and asks the npm registry whether a patched,
+# compatible path now exists (a newer exceljs on a patched unzipper, or a
+# patched unzipper an override could use without breaking the Next.js build).
+#
+# It writes a job summary and FAILS — so it is visible — when someone must
+# act. It never runs on pull requests or pushes and does not touch the PR gate
+# (ci.yml `npm run deps:gate`).
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"   # Monday 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reassess:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Reassess dependency exceptions
+        run: npm run deps:gate -- --reassess
